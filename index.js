@@ -1,7 +1,7 @@
 const { Client, GatewayIntentBits, SlashCommandBuilder, EmbedBuilder, AttachmentBuilder } = require('discord.js');
 const { ChartJSNodeCanvas } = require('chartjs-node-canvas');
 require('dotenv').config();
-const { uploadToZipline, getFolderId, ziplineEnabled } = require('./zipline');
+const { uploadToZipline, getFolderId, ziplineEnabled } = require('./lib/zipline');
 
 // Initialize Discord client
 const client = new Client({
@@ -145,24 +145,28 @@ client.on('interactionCreate', async (interaction) => {
                     : `**X-Axis:** ${xAxisTitle}\n**Y-Axis:** ${yAxisTitle}\n**Trend:** ${direction === 'upwards' ? '📈 Going up!' : '📉 Going down!'}\n**Type:** ${graphType}`
                 )
                 .setColor(graphType === 'pie' ? 0xFFA500 : (direction === 'upwards' ? 0x00FF00 : 0xFF6B6B))
-                .setImage('attachment://graph.png')
                 .setFooter({ text: 'Meme graphs for the win! 🎯' })
                 .setTimestamp();
 
-            // Store a copy on Zipline (failures don't block the reply)
+            // Upload to Zipline first and use the hosted image.
+            // Fall back to a Discord attachment if Zipline is disabled or the upload fails.
+            let stored = null;
             if (ziplineEnabled) {
-                const filename = `graph-${interaction.id}.png`;
                 try {
-                    const ziplineUrl = await uploadToZipline(graphBuffer, filename);
-                    if (ziplineUrl) embed.setURL(ziplineUrl);
+                    stored = await uploadToZipline(graphBuffer, `graph-${interaction.id}.png`);
                 } catch (err) {
-                    console.error('Zipline upload failed:', err.message);
+                    console.error('Zipline upload failed, falling back to attachment:', err.message);
                 }
             }
 
-            // Send the graph
-            const attachment = new AttachmentBuilder(graphBuffer, { name: 'graph.png' });
-            await interaction.editReply({ embeds: [embed], files: [attachment] });
+            if (stored) {
+                embed.setURL(stored.url).setImage(stored.rawUrl);
+                await interaction.editReply({ embeds: [embed] });
+            } else {
+                embed.setImage('attachment://graph.png');
+                const attachment = new AttachmentBuilder(graphBuffer, { name: 'graph.png' });
+                await interaction.editReply({ embeds: [embed], files: [attachment] });
+            }
 
         } catch (error) {
             console.error('Error creating graph:', error);

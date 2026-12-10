@@ -1,6 +1,7 @@
 const { Client, GatewayIntentBits, SlashCommandBuilder, EmbedBuilder, AttachmentBuilder } = require('discord.js');
 const { ChartJSNodeCanvas } = require('chartjs-node-canvas');
 require('dotenv').config();
+const { uploadToZipline, getFolderId, ziplineEnabled } = require('./zipline');
 
 // Initialize Discord client
 const client = new Client({
@@ -35,6 +36,14 @@ client.once('ready', () => {
     
     console.log(`🎯 Status set to: Playing generating graphs 📊`);
     registerSlashCommands();
+
+    if (ziplineEnabled) {
+        getFolderId()
+            .then(id => console.log(`🗄️ Zipline storage ready (folder id: ${id})`))
+            .catch(err => console.error('❌ Zipline setup failed:', err.message));
+    } else {
+        console.log('ℹ️ Zipline storage disabled (set ZIPLINE_URL and ZIPLINE_TOKEN to enable)');
+    }
 });
 
 // Register slash commands
@@ -139,6 +148,17 @@ client.on('interactionCreate', async (interaction) => {
                 .setImage('attachment://graph.png')
                 .setFooter({ text: 'Meme graphs for the win! 🎯' })
                 .setTimestamp();
+
+            // Store a copy on Zipline (failures don't block the reply)
+            if (ziplineEnabled) {
+                const filename = `graph-${interaction.id}.png`;
+                try {
+                    const ziplineUrl = await uploadToZipline(graphBuffer, filename);
+                    if (ziplineUrl) embed.setURL(ziplineUrl);
+                } catch (err) {
+                    console.error('Zipline upload failed:', err.message);
+                }
+            }
 
             // Send the graph
             const attachment = new AttachmentBuilder(graphBuffer, { name: 'graph.png' });
